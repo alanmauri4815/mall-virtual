@@ -8,6 +8,15 @@ const purchases = fs.readFileSync(path.join(root, 'js/mall/mall-purchases.js'), 
 const migration = fs.readFileSync(path.join(root, 'supabase/store_payment_options_20260927.sql'), 'utf8');
 const ui = fs.readFileSync(path.join(root, 'js/mall/mall-ui.js'), 'utf8');
 
+assert.doesNotMatch(purchases, /purchase-shipping-table|purchase-shipping-table-wrap/,
+    'The buyer checkout must not expose the full store commune and shipping-rate table.');
+assert.doesNotMatch(purchases, /Costos de despacho de este local/,
+    'The buyer checkout must not show the removed shipping-rate section title.');
+assert.match(purchases, /id="purchase-delivery-commune"/,
+    'The buyer keeps the commune selector.');
+assert.match(purchases, /id="purchase-shipping-summary"/,
+    'The buyer keeps the selected shipping-cost summary.');
+
 const optionBlock = purchases.match(/const PAYMENT_OPTIONS = Object\.freeze\(\[([\s\S]*?)\]\);/);
 assert.ok(optionBlock, 'The checkout must declare its supported payment alternatives.');
 const optionValues = [...optionBlock[1].matchAll(/value: '([^']+)'/g)].map((match) => match[1]);
@@ -74,11 +83,9 @@ function makeElement(tagName) {
     return element;
 }
 
-const shippingTable = makeElement('div');
 const communeSelect = makeElement('select');
 const purchaseButton = makeElement('button');
 const shippingElements = {
-    'purchase-shipping-table': shippingTable,
     'purchase-delivery-commune': communeSelect,
     'purchase-submit': purchaseButton
 };
@@ -104,12 +111,15 @@ renderContext.renderShippingRates([]);
 assert.equal(communeSelect.disabled, false, 'The commune selector stays enabled when the tenant has no rates yet.');
 assert.equal(communeSelect.children.length, 53, 'All 52 communes remain available beside the placeholder.');
 assert.ok(communeSelect.children.slice(1).every((option) => !option.disabled), 'No-rate communes remain selectable.');
+assert.ok(communeSelect.children.slice(1).every((option) => option.textContent === option.value),
+    'Commune options show only their name when the tenant has no rates yet.');
 assert.equal(purchaseButton.disabled, true, 'A purchase cannot be sent without a shipping price.');
 
 renderContext.renderShippingRates([{commune: 'Providencia', shipping_cost: 2500}]);
 assert.equal(communeSelect.disabled, false);
 assert.ok(communeSelect.children.slice(1).every((option) => !option.disabled), 'Communes remain selectable while rates are partial.');
-assert.match(communeSelect.children.find((option) => option.value === 'Vitacura').textContent, /Sin despacho configurado/);
+assert.ok(communeSelect.children.slice(1).every((option) => option.textContent === option.value),
+    'Commune options do not expose rates or availability details.');
 
 const shippingSummary = makeElement('p');
 const selectedCommune = makeElement('select');
@@ -125,6 +135,7 @@ const summaryContext = {
         })[id]
     },
     purchaseState: {rates: [{commune: 'Providencia', shipping_cost: 2500}]},
+    formatCurrency: (value) => `$${value}`,
     updatePurchasePaymentSummary: () => { paymentSummaryUpdated = true; }
 };
 const summaryStart = purchases.indexOf('    function updatePurchaseShippingSummary(');
@@ -136,7 +147,11 @@ assert.match(shippingSummary.textContent, /no ha configurado el costo de despach
 assert.equal(summaryButton.disabled, true);
 assert.equal(paymentSummaryUpdated, true, 'Payment details refresh when the selected commune has no rate.');
 
-const loadingTable = makeElement('div');
+selectedCommune.value = 'Providencia';
+summaryContext.updatePurchaseShippingSummary();
+assert.match(shippingSummary.textContent, /Despacho a Providencia: \$2500/);
+assert.equal(summaryButton.disabled, false, 'A purchase can continue when the selected commune has a valid rate.');
+
 const loadingSelect = makeElement('select');
 loadingSelect.disabled = true;
 const loadingSubmit = makeElement('button');
@@ -151,7 +166,6 @@ const loadingState = {requestId: 7, rates: [], ratesLoading: false};
 const loadingContext = {
     document: {
         getElementById: (id) => ({
-            'purchase-shipping-table': loadingTable,
             'purchase-delivery-commune': loadingSelect,
             'purchase-submit': loadingSubmit
         })[id]
