@@ -43,10 +43,12 @@
         tenantPaymentDetails: null,
         paymentDetailsLoadedForStore: '',
         paymentDetailsRequestId: 0,
-        tenantPaymentDetailsRequestId: 0
+        tenantPaymentDetailsRequestId: 0,
+        focusReturnTarget: null
     };
 
-    const getClient = () => (typeof supabaseClient !== 'undefined' ? supabaseClient : null);
+    const getClient = () => window.mallSupabaseClient
+        || (typeof supabaseClient !== 'undefined' ? supabaseClient : null);
     const scopeQuery = (query) => window.mallContext?.scopeQuery
         ? window.mallContext.scopeQuery(query)
         : query;
@@ -87,10 +89,12 @@
     }
 
     function parseClpAmount(value) {
-        if (/\bUF\b/i.test(String(value ?? ''))) return null;
-        const digits = String(value ?? '').replace(/[^0-9]/g, '');
-        if (!digits) return null;
-        const amount = Number(digits);
+        const text = String(value ?? '').trim();
+        if (/\bUF\b|\b(?:desde|hasta|entre|consultar|a convenir)\b/i.test(text)) return null;
+        if (/\d[\d.,]*\s*(?:-|–|—|\ba\b)\s*\$?\s*\d/i.test(text)) return null;
+        const values = text.match(/\d[\d.,]*/g) || [];
+        if (values.length !== 1) return null;
+        const amount = Number(values[0].replace(/\D/g, ''));
         return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
     }
 
@@ -233,6 +237,49 @@
         status.dataset.kind = kind;
     }
 
+    function rememberPurchaseFocusReturnTarget(modal) {
+        if (modal && ['block', 'grid'].includes(modal.style.display)) return;
+        purchaseState.focusReturnTarget = document.activeElement;
+    }
+
+    function getPurchaseFocusableElements(modal) {
+        return Array.from(modal.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter((element) => !element.hidden
+            && element.getAttribute('aria-hidden') !== 'true'
+            && element.tabIndex >= 0
+            && element.getClientRects().length > 0);
+    }
+
+    function handlePurchaseKeydown(event) {
+        const modal = document.getElementById('purchase-modal');
+        if (!modal) return;
+        const catalogDialogOpen = modal.classList.contains('purchase-catalog-modal') && modal.style.display === 'grid';
+        if (event.key === 'Escape') {
+            if (catalogDialogOpen || modal.style.display === 'block') closePurchaseForm();
+            return;
+        }
+        if (event.key !== 'Tab' || !catalogDialogOpen) return;
+
+        const focusable = getPurchaseFocusableElements(modal);
+        if (!focusable.length) {
+            event.preventDefault();
+            modal.focus();
+            return;
+        }
+        const activeIndex = focusable.indexOf(document.activeElement);
+        if (activeIndex === -1) {
+            event.preventDefault();
+            focusable[event.shiftKey ? focusable.length - 1 : 0].focus();
+        } else if (event.shiftKey && activeIndex === 0) {
+            event.preventDefault();
+            focusable[focusable.length - 1].focus();
+        } else if (!event.shiftKey && activeIndex === focusable.length - 1) {
+            event.preventDefault();
+            focusable[0].focus();
+        }
+    }
+
     function ensurePurchaseModal() {
         let modal = document.getElementById('purchase-modal');
         if (modal) return modal;
@@ -242,7 +289,9 @@
         modal.setAttribute('role', 'dialog');
         modal.setAttribute('aria-modal', 'true');
         modal.setAttribute('aria-labelledby', 'purchase-title');
+        modal.setAttribute('tabindex', '-1');
         modal.innerHTML = `
+            <div class="purchase-catalog-panel">
             <button type="button" class="purchase-close" aria-label="Cerrar formulario de compra">&times;</button>
             <div class="purchase-header">
                 <p class="purchase-kicker">Solicitud de compra</p>
@@ -310,6 +359,7 @@
                     <p class="purchase-receipt-note">La solicitud queda sujeta a confirmación del local. No se realizó ningún pago en el Mall. Este comprobante es informativo y no es un documento tributario.</p>
                 </section>
             </form>
+            </div>
         `;
         document.body.appendChild(modal);
 
@@ -325,7 +375,15 @@
 
     function closePurchaseForm() {
         const modal = document.getElementById('purchase-modal');
+        const isCatalogDialog = Boolean(modal?.classList.contains('purchase-catalog-modal'));
         if (modal) modal.style.display = 'none';
+        if (isCatalogDialog) {
+            modal.classList.remove('purchase-catalog-modal');
+            document.body.classList.remove('purchase-catalog-open');
+            const target = purchaseState.focusReturnTarget;
+            purchaseState.focusReturnTarget = null;
+            if (target?.isConnected !== false) target?.focus?.();
+        }
     }
     window.closePurchaseForm = closePurchaseForm;
 
@@ -477,10 +535,15 @@
         document.getElementById('purchase-profile-hint').textContent = 'Completamos estos datos desde tu cuenta inscrita. Puedes corregirlos antes de enviar la solicitud.';
     }
 
-    async function openPurchaseForm(product = {}) {
+    async function openPurchaseForm(product = {}, options = {}) {
         const modal = ensurePurchaseModal();
         const form = document.getElementById('purchase-form');
         if (!modal || !form) return;
+
+        const isCatalog2d = options.surface === 'catalog-2d';
+        if (isCatalog2d) rememberPurchaseFocusReturnTarget(modal);
+        modal.classList.toggle('purchase-catalog-modal', isCatalog2d);
+        document.body.classList.toggle('purchase-catalog-open', isCatalog2d);
 
         purchaseState.requestId += 1;
         const requestId = purchaseState.requestId;
@@ -504,7 +567,7 @@
         setPurchaseStatus('', '');
         renderPurchasePaymentOptions(product);
         renderShippingRates([]);
-        modal.style.display = 'block';
+        modal.style.display = isCatalog2d ? 'grid' : 'block';
         document.getElementById('purchase-buyer-name')?.focus();
 
         await Promise.all([
@@ -985,9 +1048,5 @@
         await loadTenantStoreOrders(store);
     };
 
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && document.getElementById('purchase-modal')?.style.display === 'block') {
-            closePurchaseForm();
-        }
-    });
+    document.addEventListener('keydown', handlePurchaseKeydown);
 })();

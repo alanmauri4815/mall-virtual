@@ -8,7 +8,10 @@
   const mallDisplayName = isOfficialMallDomain ? 'Mall Creaciones' : (mall?.displayName || 'Mall Creaciones');
   document.title = 'Tiendas y productos | ' + mallDisplayName;
   document.querySelectorAll('[data-mall-context-name]').forEach((element) => { element.textContent = mallDisplayName; });
-  const client = window.supabase?.createClient(supabaseConfig.url, supabaseConfig.publishableKey);
+  const client = window.supabase?.createClient && supabaseConfig.url && supabaseConfig.publishableKey
+    ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.publishableKey)
+    : null;
+  if (client) window.mallSupabaseClient = client;
   const state = {
     stores: [], products: [], mode: 'products', category: 'all', query: '', sort: 'recommended',
     priceMin: null, priceMax: null, storeCode: '', productFacetsAvailable: false,
@@ -290,14 +293,31 @@
     state.focusBeforeDialog?.focus?.();
   }
 
+  function toPurchaseProduct(product) {
+    if (!product) return null;
+    return {
+      id: product.id || null,
+      storeId: String(product.store?.id || product.store_id || '').trim(),
+      n: String(product.name || 'Producto').trim(),
+      p: String(product.price ?? '').trim(),
+      paymentMethods: Array.isArray(product.payment_methods) ? [...product.payment_methods] : [],
+      storeCode: String(product.storeCode || product.store?.local_code || '').trim(),
+      storeName: product.storeName || getStoreName(product.store || {})
+    };
+  }
+
   function openProduct(product) {
     if (!product) return;
     const image = safeImage(product.image_url);
     const price = formatPrice(product.price);
     const contact = getContact(product.store, `Hola, vi ${product.name} en la vitrina del mall. ¿Me puedes contar más?`);
     const contactAction = contact
-      ? `<a class="action-primary" href="${escapeHtml(contact.href)}"${contact.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(contact.label)}</a>`
+      ? `<a class="action-secondary" href="${escapeHtml(contact.href)}"${contact.external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${escapeHtml(contact.label)}</a>`
       : '<span class="action-secondary">Contacto del local no disponible</span>';
+    const canPurchase = Boolean(product.id && (product.store?.id || product.store_id));
+    const purchaseAction = canPurchase
+      ? `<button class="action-primary purchase-action" type="button" data-buy-product="${escapeHtml(product.id)}">Comprar</button>`
+      : '<span class="action-disabled" aria-disabled="true">Compra no disponible</span>';
     const originLabels = { own_made: 'Elaboración propia', commercialized: 'Comercialización' };
     const availabilityLabels = { in_stock: 'En stock', made_to_order: 'Por encargo', contact: 'Consultar disponibilidad' };
     const deliveryLabels = { mall_pickup: 'Retiro en mall', local_delivery: 'Despacho local', nationwide_shipping: 'Envíos nacionales' };
@@ -317,7 +337,7 @@
       ${product.description ? `<p class="dialog-description">${escapeHtml(product.description)}</p>` : '<p class="dialog-description">Consulta los detalles y disponibilidad directamente con la tienda.</p>'}
       ${facts.length ? `<ul class="product-facts" aria-label="Información del producto">${facts.map((fact) => `<li>${escapeHtml(fact)}</li>`).join('')}</ul>` : ''}
       <button class="dialog-store-link" type="button" data-open-store="${escapeHtml(product.storeCode)}">Ver todos los productos de ${escapeHtml(product.storeName)} &#8594;</button>
-      <div class="dialog-actions">${contactAction}</div>
+      <div class="dialog-actions">${purchaseAction}${contactAction}</div>
     </div>`);
   }
 
@@ -405,6 +425,14 @@
       }
       const productButton = event.target.closest('[data-open-product]');
       if (productButton) { openProduct(findProduct(productButton.dataset.openProduct)); return; }
+      const buyButton = event.target.closest('[data-buy-product]');
+      if (buyButton) {
+        const purchaseProduct = toPurchaseProduct(findProduct(buyButton.dataset.buyProduct));
+        if (!purchaseProduct?.id || !purchaseProduct.storeId || typeof window.openPurchaseForm !== 'function') return;
+        closeDialog();
+        void window.openPurchaseForm(purchaseProduct, { surface: 'catalog-2d' });
+        return;
+      }
       const storeButton = event.target.closest('[data-open-store]');
       if (storeButton) { openStore(findStore(storeButton.dataset.openStore)); return; }
       if (event.target.closest('[data-clear], [data-clear-empty]')) { clearFilters(); return; }
