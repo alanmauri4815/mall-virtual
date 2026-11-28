@@ -259,12 +259,6 @@
                     <strong id="purchase-product-price"></strong>
                 </div>
             </div>
-            <section class="purchase-shipping-section" aria-labelledby="purchase-shipping-title">
-                <h3 id="purchase-shipping-title">Costos de despacho de este local</h3>
-                <div id="purchase-shipping-table" class="purchase-shipping-table-wrap">
-                    <p class="purchase-muted">Cargando tarifas...</p>
-                </div>
-            </section>
             <form id="purchase-form" class="purchase-form">
                 <div class="purchase-form-heading">
                     <h3>Datos del comprador y despacho</h3>
@@ -336,19 +330,16 @@
     window.closePurchaseForm = closePurchaseForm;
 
     function renderShippingRates(rates = []) {
-        const tableContainer = document.getElementById('purchase-shipping-table');
         const select = document.getElementById('purchase-delivery-commune');
         const submit = document.getElementById('purchase-submit');
-        if (!tableContainer || !select || !submit) return;
+        if (!select || !submit) return;
 
         const selectedCommune = select.value;
-        tableContainer.innerHTML = '';
         select.innerHTML = '';
         select.appendChild(createElement('option', 'Selecciona una comuna'));
         select.firstElementChild.value = '';
 
         if (!rates.length) {
-            tableContainer.appendChild(createElement('p', 'Este local aún no ha configurado costos de despacho.', 'purchase-muted'));
             SANTIAGO_COMMUNES.forEach((commune) => {
                 const option = createElement('option', commune);
                 option.value = commune;
@@ -360,32 +351,12 @@
             return;
         }
 
-        const table = document.createElement('table');
-        table.className = 'purchase-shipping-table';
-        const thead = document.createElement('thead');
-        const headerRow = document.createElement('tr');
-        headerRow.appendChild(createElement('th', 'Comuna'));
-        headerRow.appendChild(createElement('th', 'Costo de despacho'));
-        thead.appendChild(headerRow);
-        const tbody = document.createElement('tbody');
-        const ratesByCommune = new Map(rates.map((rate) => [rate.commune.toLocaleLowerCase('es-CL'), rate]));
-        rates.forEach((rate) => {
-            const row = document.createElement('tr');
-            row.appendChild(createElement('td', rate.commune));
-            row.appendChild(createElement('td', formatCurrency(rate.shipping_cost)));
-            tbody.appendChild(row);
-        });
         SANTIAGO_COMMUNES.forEach((commune) => {
-            const rate = ratesByCommune.get(commune.toLocaleLowerCase('es-CL'));
-            const option = createElement('option', rate
-                ? `${commune} - ${formatCurrency(rate.shipping_cost)}`
-                : `${commune} - Sin despacho configurado`);
+            const option = createElement('option', commune);
             option.value = commune;
             select.appendChild(option);
         });
         if (SANTIAGO_COMMUNES.includes(selectedCommune)) select.value = selectedCommune;
-        table.append(thead, tbody);
-        tableContainer.appendChild(table);
         select.disabled = false;
         submit.disabled = true;
     }
@@ -418,7 +389,6 @@
 
     async function loadPurchaseRates(product, requestId) {
         const client = getClient();
-        const table = document.getElementById('purchase-shipping-table');
         const select = document.getElementById('purchase-delivery-commune');
         const submit = document.getElementById('purchase-submit');
         if (!client || !product?.storeId) {
@@ -429,7 +399,6 @@
             return;
         }
 
-        if (table) table.innerHTML = '<p class="purchase-muted">Cargando tarifas...</p>';
         if (select) select.disabled = false;
         if (submit) submit.disabled = true;
         purchaseState.ratesLoading = true;
