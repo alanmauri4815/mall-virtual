@@ -20,10 +20,14 @@ vm.runInNewContext(mallContextSource, {
 
 assert.equal(browserWindow.mallContext.slug, 'providencia');
 assert.match(page, /mall-supabase-config\.js[^\n]+/);
-assert.match(page, /href="https:\/\/mallcreaciones\.maucore\.cl\/">Visitar el mall 3D/);
-assert.match(page, /catalog\.js\?v=20261015-mallvirtual-catalog-v1/);
+assert.match(page, /href="\.\.\/">Visitar el mall 3D/);
+assert.match(page, /mall-purchases\.js[^\n]+/);
+assert.match(page, /href="\.\/purchase\.css\?v=20261128-catalog-checkout-v1"/);
+assert.match(page, /catalog\.js\?v=20261128-catalog-purchase-flow-v1/);
 assert.match(catalog, /window\.supabase\?\.createClient\(supabaseConfig\.url, supabaseConfig\.publishableKey\)/);
 assert.doesNotMatch(catalog, /https:\/\/[^'"\s]+\.supabase\.co/);
+assert.match(catalog, /const supabaseConfig = window\.MALL_SUPABASE_CONFIG \|\| \{\}/);
+assert.ok(page.indexOf('mall-purchases.js') < page.indexOf('catalog.js'), 'The shared checkout must load before the catalog entrypoint.');
 assert.match(nginx, /location = \/ \{[\s\S]*?if \(\$host = mallvirtual\.maucore\.cl\) \{\s*return 302 \/tiendas\//);
 assert.match(nginx, /try_files \/index\.html =404;/);
 
